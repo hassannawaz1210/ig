@@ -100,3 +100,42 @@ window.addEventListener('pageshow',event=>{
   if(event.persisted)playbackWrite.catch(()=>{}).then(()=>loadSettings());
 });
 loadSettings();
+
+if (boot.android) {
+  const panel = document.getElementById('app-logs');
+  const output = document.getElementById('log-text');
+  const message = document.getElementById('log-status');
+  const refresh = document.getElementById('logs-refresh');
+  const copy = document.getElementById('logs-copy');
+  panel.hidden = false;
+  async function loadLogs() {
+    if (refresh.disabled) return;
+    refresh.disabled = copy.disabled = true;
+    message.textContent = 'Loading logs…';
+    try {
+      const response = await fetch('/settings/logs', {cache:'no-store'});
+      if (!response.ok) throw new Error();
+      const server = await response.text();
+      let errors = [];
+      try { errors = JSON.parse(sessionStorage.getItem('ig-video-errors') || '[]'); } catch (_) {}
+      output.textContent = [
+        'ig ' + document.getElementById('app-version').textContent,
+        'Recent app logs', server || 'No entries yet.',
+        'Player errors this session', errors.join('\n') || 'None recorded.'
+      ].join('\n');
+      output.scrollTop = output.scrollHeight;
+      message.textContent = '';
+      copy.disabled = false;
+    } catch (_) {
+      message.textContent = 'Could not load logs. Tap Refresh to try again.';
+    } finally { refresh.disabled = false; }
+  }
+  panel.addEventListener('toggle', () => { if (panel.open) loadLogs(); });
+  refresh.onclick = loadLogs;
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(output.textContent);
+      message.textContent = 'Logs copied.';
+    } catch (_) { message.textContent = 'Press and hold the log text to copy it.'; }
+  };
+}

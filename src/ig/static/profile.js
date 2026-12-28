@@ -230,20 +230,26 @@ function render() {
 render();
 
 let cur = 0;
+function profileVideoHtml(post, item, index) {
+  const poster = item.poster || item.image || '';
+  const source = boot.android
+    ? `preload="none" data-src="/playback/${esc(post.shortcode)}${index == null ? '' : '/' + index}"`
+    : `src="${esc(item.video)}"`;
+  return `<video controls muted loop playsinline poster="${esc(poster)}" ${source}></video>`;
+}
 function richHtml(p) {
   if (p.slides && p.slides.length) {
     // Instagram-style: swipe sideways, with a "2/5" counter and dots.
     const many = p.slides.length > 1;
-    return '<div class="carousel"><div class="slides">' + p.slides.map(s =>
+    return '<div class="carousel"><div class="slides">' + p.slides.map((s, index) =>
       s.video
-        ? `<video controls muted loop playsinline src="${esc(s.video)}"></video>`
+        ? profileVideoHtml(p, s, index)
         : `<img src="${esc(s.image)}" alt="">`).join('') + '</div>' +
       (many ? `<span class="slide-count">1/${p.slides.length}</span><div class="slide-dots" aria-hidden="true">` +
         p.slides.map((_, k) => `<i${k ? '' : ' class="on"'}></i>`).join('') + '</div>' : '') + '</div>';
   }
   if (p.video) {
-    return `<video controls muted loop playsinline
-      poster="${esc(p.poster || p.image)}" src="${esc(p.video)}"></video>`;
+    return profileVideoHtml(p, p);
   }
   // Full post details carry the full-size photo as the poster.
   return `<img src="${esc(p.poster || p.image)}" alt="">`;
@@ -288,13 +294,31 @@ function syncProfilePlayback() {
   const carousel = box.querySelector('.slides');
   const item = carousel ? carousel.children[Math.round(carousel.scrollLeft / (carousel.clientWidth || 1))] : box.querySelector('video');
   const video = !lbEl.hidden && !document.hidden && item?.tagName === 'VIDEO' ? item : null;
-  box.querySelectorAll('video').forEach(other => { if (other !== video) other.pause(); });
+  box.querySelectorAll('video').forEach(other => {
+    if (other === video) return;
+    other.pause();
+    if (other.dataset?.src && other.hasAttribute('src')) {
+      other.removeAttribute('src');
+      other.load();
+    }
+  });
   if (profilePlayingVideo === video) return; // scrolling must not undo a manual pause
   profilePlayingVideo?.pause();
   profilePlayingVideo = video;
   if (!video) return;
   if (!profileBoundVideos.has(video)) {
     profileBoundVideos.add(video);
+    if (video.dataset?.src) {
+      video.addEventListener('error', () => {
+        if (video.error && profilePlayingVideo === video) profileNotice('Video unavailable · tap the video to retry');
+      });
+      video.addEventListener('click', () => {
+        if (!video.error || profilePlayingVideo !== video) return;
+        video.removeAttribute('src');
+        profilePlayingVideo = null;
+        syncProfilePlayback();
+      });
+    }
     video.addEventListener('volumechange', () => {
       if (profileMuteState.get(video) === video.muted) return;
       profileMuteState.set(video, video.muted);
@@ -302,6 +326,9 @@ function syncProfilePlayback() {
       if (typeof savePlaybackPreferences === 'function') savePlaybackPreferences({sound:profileSound})
         .catch(error => console.warn('Could not remember sound preference', error));
     });
+  }
+  if (video.dataset?.src && video.getAttribute('src') !== video.dataset.src) {
+    video.src = video.dataset.src;
   }
   muteProfileVideo(video, !profileSound);
   const currentVideo = () => profilePlayingVideo === video && !lbEl.hidden && !document.hidden;

@@ -20,19 +20,21 @@ function createPage(respond, {chips = [], boot = {}} = {}) {
       listeners: {}, addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
       setAttribute(name, value) { this[name] = value; },
       remove() { this.removed = true; },
-      querySelector: () => null, querySelectorAll: () => [],
+      querySelector: selector => selector === 'summary' ? element('summary') : null, querySelectorAll: () => [],
+      removeAttribute(name) { delete this[name]; },
       insertAdjacentHTML() {
         const video = {src: '', load() {this.loads = (this.loads || 0) + 1;},
           play() {this.paused = false; this.plays = (this.plays || 0) + 1; return Promise.resolve();},
           pause() {this.paused = true;}, removeAttribute() {this.src = null;}, remove() {this.removed = true;},
           getAttribute() {return this.src;}};
-        this.querySelector = () => video;
+        const poster = {style:{}};
+        this.querySelector = selector => selector === '.poster' ? poster : video.removed ? null : video;
       },
     });
     return elements.get(id);
   }
   const ctx = vm.createContext({
-    document: {getElementById: element, addEventListener() {},
+    document: {body:{classList:{add() {}, toggle() {}}}, getElementById: element, addEventListener() {},
       querySelector: selector => selector === '.comments-heading' ? element('comments-heading') : null,
       querySelectorAll: selector => selector === '.feed-choice' ? chips : []},
     IntersectionObserver: class {constructor(callback) {ctx.observerCallback = callback;} observe() {} unobserve() {}}, AbortSignal,
@@ -621,4 +623,37 @@ async function viewingTests() {
   vm.runInContext('feeded.clear(); updateFeedStatus()', page.ctx);
   assert.equal(page.element('feed-status').hidden,true,'empty feeds must not cover discovered reels with an add-accounts notice');
   assert.equal(page.element('feed-add').hidden,true,'adding profiles is optional');
+})().catch(error => {console.error(error);process.exitCode=1;});
+
+(async () => {
+  const page = createControlledPage({boot:{android:true}});
+  const run = code => vm.runInContext(code, page.ctx);
+  run("posts.push(...['clip001','clip002','clip003','clip004'].map(shortcode=>({shortcode}))); current=0; exhausted=true");
+  await run('activate(0)');
+  assert.deepEqual(page.calls.filter(c=>c.url.endsWith('/media')).map(c=>JSON.parse(c.options.body).code),
+    ['clip001','clip002','clip003'], 'request the current reel first and preload two on Android');
+  const slide = page.element('s0');
+  const first = slide.querySelector('video');
+  assert.equal(first.src, '/playback/clip001', 'use same-origin video from the first request');
+  first.currentTime = 0;
+  run('window.setReelsPaused(true); checkAndroidPlayback()');
+  first.pause();
+  run('window.setReelsPaused(false)');
+  assert.equal(first.paused, false, 'returning to Android resumes playback');
+  run('togglePlayback(); window.setReelsPaused(true); window.setReelsPaused(false)');
+  assert.equal(first.paused, true, 'explicit pause survives a return to the app');
+  run('togglePlayback(); checkAndroidPlayback(); performance.now=()=>38000; checkAndroidPlayback()');
+  await settleAll();
+  const second = slide.querySelector('video');
+  assert.notEqual(first, second, 'a frozen player is replaced');
+  assert.equal(second.plays, 1);
+  const media = () => page.calls.filter(c=>c.url.endsWith('/media') && JSON.parse(c.options.body).code==='clip001');
+  assert.equal(second.src, '/playback/clip001');
+  second.error = {code:2};
+  run('checkAndroidPlayback(); checkAndroidPlayback()');
+  assert.equal(media().length, 1, 'no repeated metadata requests');
+  assert.equal(page.element('spin0').hidden, false);
+  page.element('spin0').onclick();
+  await settleAll();
+  assert.equal(slide.querySelector('video').plays, 1, 'manual retry starts playback');
 })().catch(error => {console.error(error);process.exitCode=1;});

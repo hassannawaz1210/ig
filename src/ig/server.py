@@ -274,6 +274,51 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             shutil.copyfileobj(file, self.wfile)
 
+    def _playback(self, code, slide):
+        """Keep Android video requests on the WebView origin, including byte-range seeks."""
+        byte_range = self.headers.get("Range")
+        if byte_range and not re.fullmatch(r"bytes=[0-9]+-[0-9]*", byte_range):
+            return self._send(416, b"invalid range", "text/plain")
+        started = False
+        try:
+            with cr.Session(impersonate="chrome") as session:
+                for refresh in (False, True):
+                    data = REELS.media(code, refresh=refresh)
+                    if slide is not None:
+                        items = data.get("slides") or []
+                        data = items[slide] if slide < len(items) else {}
+                    if not data.get("video"):
+                        return self._send(404, b"No video", "text/plain")
+                    response = fetch_video(session, data["video"], byte_range=byte_range)
+                    try:
+                        log.info("Playback %s, HTTP %s%s", "reel" if slide is None else f"slide {slide + 1}",
+                                 response.status_code, " after refreshing URL" if refresh else "")
+                        if not refresh and response.status_code in (401, 403, 404, 410):
+                            continue  # Signed media link expired. Fetch a new one once.
+                        if response.status_code not in (200, 206):
+                            return self._send(502, b"Video unavailable", "text/plain")
+                        self.send_response(response.status_code)
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Content-Type", "video/mp4")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Accept-Ranges", "bytes")
+                        for name in ("Content-Length", "Content-Range"):
+                            if response.headers.get(name):
+                                self.send_header(name, response.headers[name])
+                        self.end_headers()
+                        started = True
+                        for chunk in response.iter_content():
+                            self.wfile.write(chunk)
+                        return
+                    finally:
+                        response.close()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            log.exception("Playback failed for %s", code)
+            if not started:
+                self._send(502, b"Video unavailable", "text/plain")
+
     def _video(self, code):
         """Serve a reel's assembled best-quality file, or fall back."""
         try:
@@ -348,6 +393,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, b"ok", "text/plain")
         if not self._allowed():
             return
+        if config.ANDROID and self.path == '/settings/logs':
+            return self._send(200, logs.settings_log().encode(), 'text/plain; charset=utf-8')
         if self.path == '/app/update/check':
             html = status_html('Check for updates',
                 'This version cannot check for updates here. Download the latest Android app to enable in-app updates.', retry=False)
@@ -409,6 +456,11 @@ class Handler(BaseHTTPRequestHandler):
             if found is None:
                 return self._send(404, b"not found", "text/plain")
             return self._send(200, *found)
+        if config.ANDROID and self.path.startswith("/playback/"):
+            match = re.fullmatch(r"/playback/([A-Za-z0-9_-]{5,30})(?:/([0-9]{1,2}))?", self.path)
+            if not match:
+                return self._send(400, b"invalid video", "text/plain")
+            return self._playback(match[1], int(match[2]) if match[2] else None)
         if self.path.startswith("/download/"):
             code = urlsplit(self.path).path.removeprefix("/download/")
             if not re.fullmatch(r"[A-Za-z0-9_-]{5,30}", code):

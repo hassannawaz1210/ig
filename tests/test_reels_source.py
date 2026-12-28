@@ -19,6 +19,13 @@ def detail(code):
 
 
 class ReelSourceTests(TempDirs):
+    def test_playback_retry_replaces_cached_video_url(self):
+        store = ReelStore()
+        with patch.object(instagram, 'media_info', side_effect=[{'video':'old'}, {'video':'fresh'}]):
+            self.assertEqual(store.media('clip001')['video'], 'old')
+            self.assertEqual(store.media('clip001', refresh=True)['video'], 'fresh')
+            self.assertEqual(store.media('clip001')['video'], 'fresh')
+
     def test_reels_query_reuses_session_and_cursor_without_grid_pagination(self):
         session = MagicMock()
         session.cookies.get.return_value = ''

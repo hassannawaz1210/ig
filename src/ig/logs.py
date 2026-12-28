@@ -1,6 +1,7 @@
 """Server log file setup. One-off CLI commands keep Python's stderr default."""
 import logging
 import os
+import re
 import sys
 from logging.handlers import RotatingFileHandler
 from . import config
@@ -49,3 +50,13 @@ def tail(lines: int = TAIL_LINES) -> list[str]:
             return file.read().splitlines()[-lines:]
     except FileNotFoundError:
         return []
+
+
+def settings_log() -> str:
+    """Recent app messages without signed CDN URLs or request credentials."""
+    lines = []
+    for line in tail(150):
+        if re.search(r"(?i)cookie|authorization|token[=:]|password", line):
+            continue
+        lines.append(re.sub(r"https?://\S+", "[URL]", line, flags=re.I)[:500])
+    return "\n".join(lines)

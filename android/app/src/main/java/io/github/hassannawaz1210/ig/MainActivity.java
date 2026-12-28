@@ -616,7 +616,7 @@ public final class MainActivity extends Activity implements AppUpdater.Listener 
         updater.detach(this);
         paused = true;
         if (web != null) {
-            web.evaluateJavascript("document.querySelectorAll('video').forEach(v=>v.pause())", null);
+            web.evaluateJavascript("window.setReelsPaused?.(true); document.querySelectorAll('video').forEach(v=>v.pause())", null);
             web.onPause();
         }
         super.onPause();
@@ -625,7 +625,10 @@ public final class MainActivity extends Activity implements AppUpdater.Listener 
     @Override protected void onResume() {
         super.onResume();
         paused = false;
-        if (web != null) web.onResume();
+        if (web != null) {
+            web.onResume();
+            web.evaluateJavascript("window.setReelsPaused?.(false)", null);
+        }
         updater.attach(this);
         updater.check(false);
     }

@@ -51,6 +51,13 @@
     <div class="card">
       <div class="row"><span class="row-text">Version</span><span class="row-value" id="app-version"></span></div>
       <a class="row link-row" id="repository-link" target="_blank" rel="noopener"><span class="row-text">Source code<small id="repository-name"></small></span><span class="chevron" aria-hidden="true">↗</span></a>
+      <details id="app-logs" hidden>
+        <summary class="row link-row"><span class="row-text">Logs<small>Recent playback and app activity</small></span></summary>
+        <div class="row"><button type="button" id="logs-refresh">Refresh</button>
+          <button type="button" id="logs-copy">Copy logs</button></div>
+        <pre id="log-text" tabindex="0"></pre>
+        <p id="log-status" role="status"></p>
+      </details>
       <a class="row link-row" id="check-updates" href="/app/update/check" target="_top" hidden>
         <span class="row-text">Check for updates<small id="update-state" hidden></small></span>
         <span class="chevron" aria-hidden="true">›</span>

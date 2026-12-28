@@ -172,3 +172,10 @@ label.row {cursor:pointer;}
 .feed-detail .feed-pane[hidden] {display:none;}
 /* The page scrolls; the list is not its own scroll area here (it would swallow swipes that start on it). */
 .feed-detail .account-list {max-height:none;overflow:visible;overscroll-behavior:auto;}
+
+#app-logs {border-block:1px solid var(--line);}
+#app-logs summary {cursor:pointer;}
+#app-logs summary::after {content:'+';color:var(--soft);font-size:20px;}
+#app-logs[open] summary::after {content:'−';}
+#log-text {margin:0 16px 14px;max-height:45dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 monospace;user-select:text;}
+#log-status:not(:empty) {margin:0 16px 12px;color:var(--soft);}

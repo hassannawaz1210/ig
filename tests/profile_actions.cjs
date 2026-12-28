@@ -110,3 +110,30 @@ const response = data=>({ok:true,json:async()=>data});
   v.muted=false;v.listeners.volumechange();assert.equal(writes,1,'native sound control saves user choice');
   console.log('Profile autoplay, carousel selection, manual pause and muted fallback passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+{
+  const p=page();
+  const html=p.run(`boot.android=true; richHtml({shortcode:'album01',slides:[{image:'first'},{video:'clip',image:'preview'}]})`);
+  assert.match(html,/poster="preview" preload="none" data-src="\/playback\/album01\/1"/);
+  const video={tagName:'VIDEO',dataset:{src:'/playback/album01/1'},listeners:{},
+    addEventListener(name,fn){this.listeners[name]=fn;},
+    getAttribute(name){return this[name];},hasAttribute(name){return name in this;},removeAttribute(name){delete this[name];},
+    play(){this.paused=false;return Promise.resolve();},pause(){this.paused=true;},load(){this.error=null;}};
+  const carousel={children:[{tagName:'IMG'},video],scrollLeft:0,clientWidth:100};
+  const box=p.element('lbcontent');
+  box.querySelector=()=>carousel;
+  box.querySelectorAll=()=>[video];
+  p.run('lbEl.hidden=false;syncProfilePlayback()');
+  assert.equal(video.src,undefined,'offscreen carousel video has no active source');
+  carousel.scrollLeft=100;
+  p.run('syncProfilePlayback()');
+  assert.equal(video.src,'/playback/album01/1','first request stays on the app origin');
+  video.error={code:4};
+  video.listeners.error();
+  video.listeners.click();
+  assert.equal(video.src,'/playback/album01/1','recover the same slide through the app');
+  assert.equal(video.paused,false);
+  carousel.scrollLeft=0;
+  p.run('syncProfilePlayback()');
+  assert.equal(video.src,undefined,'release the player when swiping away');
+}

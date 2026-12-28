@@ -688,7 +688,7 @@ function append(chunk) {
   if (current < 0 && visibleIndices().length) showSlide(visibleIndices()[0]);
   updateFeedStatus();
 }
-const PRELOAD_AHEAD = 5;
+const PRELOAD_AHEAD = boot.android ? 2 : 5;
 // Keep metadata farther ahead than media: cheap queued reels absorb slow
 // profile requests without downloading dozens of videos at once.
 const BUFFER_AHEAD = 24; // conservative starting target before pace is known
@@ -741,8 +741,10 @@ function setVideo(p, i, play = false) {
   v.loop = !autoScroll;
   v.muted = muted;
   v.poster = p.poster || p.image || '';
-  if (v.getAttribute('src') !== p.video) {
-    v.src = p.video;
+  // Instagram's cross-origin resource policy can block direct WebView playback.
+  const src = boot.android ? `/playback/${p.shortcode}` : p.video;
+  if (v.getAttribute('src') !== src) {
+    v.src = src;
     v.load();
   }
   if (play && current === i && !p._paused) playVideo(v);
@@ -807,10 +809,12 @@ async function activate(i) {
   if (panel.hidden === false && panel.dataset.code !== posts[i]?.shortcode) toggleComments(i);
   const spin = document.getElementById('spin'+i);
   spin.textContent = 'loading…'; spin.hidden = false;
-  maybeMore();
-  preloadAhead();
+  spin.onclick = null;
   try {
-    await prepare(i);
+    const ready = prepare(i);
+    maybeMore();
+    preloadAhead();
+    await ready;
     spin.hidden = true;
   } catch (error) {
     spin.textContent = error.message + ' — tap to retry';
@@ -996,7 +1000,54 @@ function toggleMute() {
   const video = document.querySelector('#s'+current+' video');
   if (video && !posts[current]?._paused) playVideo(video);
 }
+let appPaused = false;
+let playbackSample = null;
+window.setReelsPaused = paused => {
+  appPaused = paused;
+  playbackSample = null;
+  const video = document.getElementById('s'+current)?.querySelector('video');
+  if (!paused && video && !video.ended && !localPage && !posts[current]?._paused) playVideo(video);
+};
+
+// WebView can stop advancing without firing an error or rejecting play().
+function checkAndroidPlayback() {
+  const i = current, p = posts[i];
+  const slide = document.getElementById('s'+i);
+  const video = slide?.querySelector('video');
+  if (!video || !p || isHidden(p) || appPaused || document.hidden || localPage ||
+      p._paused || p._loading || video.ended) {
+    playbackSample = null;
+    return;
+  }
+  const now = performance.now();
+  if (!video.error) {
+    if (playbackSample?.video !== video || playbackSample.time !== video.currentTime) {
+      playbackSample = {video, time:video.currentTime, since:now};
+      return;
+    }
+    const timeout = video.currentTime ? 15000 : 35000;
+    if (now - playbackSample.since < timeout) return;
+  }
+  playbackSample = null;
+  interruptPlayback(i);
+  releaseVideo(slide);
+  slide.querySelector('.poster').style.opacity = 1;
+  const retry = () => {
+    if (current !== i || isHidden(p)) return;
+    p._retrying = true;
+    activate(i);
+  };
+  if (!p._retrying) return retry();
+  updatePauseIcon(i, false);
+  const spin = document.getElementById('spin'+i);
+  spin.textContent = 'Video unavailable — tap to retry';
+  spin.hidden = false;
+  spin.onclick = retry;
+}
+if (boot.android) setInterval(checkAndroidPlayback, 1000);
+
 function playVideo(video) {
+  if (appPaused) return;
   if (localPage) {
     if (video === document.querySelector('#s'+current+' video') && !posts[current]?._paused) {
       localPage.video = video; localPage.resume = true;
@@ -1004,7 +1055,7 @@ function playVideo(video) {
     return;
   }
   video.play().catch(error => {
-    if (localPage) return;
+    if (appPaused || localPage) return;
     if (error?.name !== 'NotAllowedError' || video.muted || !desiredSound) return;
     // Browsers may block sound until the first tap or key press. Play muted now
     // and turn sound back on at the first interaction.

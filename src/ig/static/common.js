@@ -886,3 +886,15 @@ function rememberChoice(name, value) {
 }
 if (typeof window !== 'undefined' && typeof performance !== 'undefined' && typeof sessionStorage !== 'undefined'
     && typeof history !== 'undefined') rememberScroll();
+
+// Keep player failures in this tab, including those from embedded profile pages.
+document.addEventListener('error', event => {
+  const video = event.target;
+  if (video?.tagName !== 'VIDEO' || !video.error || !video.getAttribute('src')) return;
+  try {
+    const history = JSON.parse(sessionStorage.getItem('ig-video-errors') || '[]');
+    const reason = ['Unknown', 'Aborted', 'Network', 'Decode', 'Source unavailable'][video.error.code] || 'Unknown';
+    history.push(`${new Date().toISOString()} ${reason} (error ${video.error.code}) at ${Math.floor(video.currentTime)}s`);
+    sessionStorage.setItem('ig-video-errors', JSON.stringify(history.slice(-25)));
+  } catch (_) {}
+}, true);

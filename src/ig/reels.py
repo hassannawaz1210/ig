@@ -45,10 +45,10 @@ class ReelStore(instagram.ProfileStore):
         self.query_context = {}
         self.query_lock = threading.Lock()
 
-    def media(self, code):
+    def media(self, code, *, refresh=False):
         with self.media_lock:
             cached = self.media_cache.get(code)
-            if cached and time.monotonic() - cached[0] < 900:
+            if not refresh and cached and time.monotonic() - cached[0] < 900:
                 return dict(cached[1])
         data = instagram.media_info(code)
         with self.media_lock:

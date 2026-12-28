@@ -23,6 +23,18 @@ class SettingsTests(ProjectTests):
                 handler.do_POST()
         return send.call_args.args if send.called else None
 
+    def test_android_logs_require_access_and_hide_signed_urls(self):
+        lines = ['Playback reel, HTTP 206', 'GET https://cdn.example/video?secret=123', 'Cookie: private']
+        with patch.object(config, 'ANDROID', True), patch('ig.logs.tail', return_value=lines) as tail:
+            self.assertIsNone(self.request('/settings/logs', allowed=False))
+            tail.assert_not_called()
+            status, body, _ = self.request('/settings/logs')
+            self.assertEqual(status, 200)
+            self.assertEqual(body, b'Playback reel, HTTP 206\nGET [URL]')
+            self.assertIn('id="app-logs"', views.settings_html())
+        with patch.object(config, 'ANDROID', False):
+            self.assertEqual(self.request('/settings/logs')[0], 404)
+
     def test_scroll_preference_persists_without_changing_other_data(self):
         config.save_feeds({'keep': ['old']})
         config.set_selected_feeds(['keep'])
